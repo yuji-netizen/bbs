@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>みんなの掲示板</title>
+<style>
+  :root { --bg:#f4f1ea; --card:#fff; --ink:#2b2b2b; --sub:#777; --accent:#2f6f5e; --line:#e3ded2; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1c1d1c; --card:#262826; --ink:#e8e6e1; --sub:#9a9a94; --accent:#5fb59d; --line:#383a37; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif; line-height:1.7; }
+  main { max-width:720px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:1.6rem; margin:8px 0 20px; }
+  form, .post { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  form { display:grid; gap:10px; margin-bottom:28px; }
+  input, textarea { width:100%; font:inherit; color:inherit; background:transparent;
+         border:1px solid var(--line); border-radius:6px; padding:8px 10px; }
+  textarea { min-height:100px; resize:vertical; }
+  input:focus, textarea:focus { outline:2px solid var(--accent); border-color:transparent; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .count, .err { font-size:.85rem; color:var(--sub); }
+  .err { color:#c0392b; }
+  button { font:inherit; background:var(--accent); color:#fff; border:0; border-radius:6px;
+           padding:8px 22px; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  .post { margin-bottom:12px; }
+  .meta { font-size:.85rem; color:var(--sub); margin-bottom:6px; }
+  .meta b { color:var(--accent); }
+  .body { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .empty { text-align:center; color:var(--sub); padding:32px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>📌 みんなの掲示板</h1>
+
+  <form id="form">
+    <input id="name" maxlength="30" placeholder="名前(省略すると「名無しさん」)">
+    <textarea id="body" maxlength="2000" placeholder="メッセージを書いてください" required></textarea>
+    <div class="row">
+      <span class="count" id="count">0 / 2000</span>
+      <span class="err" id="err"></span>
+      <button id="btn">投稿する</button>
+    </div>
+  </form>
+
+  <div id="list"></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = iso => new Date(iso).toLocaleString('ja-JP', { dateStyle:'medium', timeStyle:'short' });
+
+async function load() {
+  const posts = await (await fetch('/api/posts')).json();
+  const list = $('list');
+  list.replaceChildren();
+  if (!posts.length) {
+    list.innerHTML = '<div class="empty">まだ投稿がありません。最初の書き込みをどうぞ!</div>';
+    return;
+  }
+  for (const p of posts.slice().reverse()) {
+    const el = document.createElement('div');
+    el.className = 'post';
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    const b = document.createElement('b');
+    b.textContent = p.name;
+    meta.append(`#${p.id} `, b, ` ・ ${fmt(p.createdAt)}`);
+    const body = document.createElement('div');
+    body.className = 'body';
+    body.textContent = p.body; // textContent なのでXSSを防げる
+    el.append(meta, body);
+    list.append(el);
+  }
+}
+
+$('body').addEventListener('input', e => $('count').textContent = `${e.target.value.length} / 2000`);
+
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('err').textContent = '';
+  $('btn').disabled = true;
+  try {
+    const r = await fetch('/api/posts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: $('name').value, body: $('body').value }),
+    });
+    if (!r.ok) throw new Error((await r.json()).error);
+    $('body').value = '';
+    $('count').textContent = '0 / 2000';
+    localStorage.setItem('bbs-name', $('name').value);
+    await load();
+  } catch (err) {
+    $('err').textContent = err.message;
+  } finally {
+    $('btn').disabled = false;
+  }
+});
+
+$('name').value = localStorage.getItem('bbs-name') || '';
+load();
+setInterval(load, 15000); // 他の人の投稿も自動で反映
+</script>
+</body>
+</html>
